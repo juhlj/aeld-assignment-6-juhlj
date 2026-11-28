@@ -1,0 +1,199 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/syslog.h>
+#include <syslog.h>
+#include <netinet/in.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <stdbool.h>
+#include <signal.h>
+#include <unistd.h>
+#include <errno.h>
+#include <sys/stat.h>
+#include <arpa/inet.h>
+#define aesdlog "/tmp/aesd/aesdsocketdata"
+
+bool caught_sigint = false;
+bool caught_sigterm = false;
+void log_err(char *err, int ret) {
+	if (ret < 0) {
+		syslog(LOG_ERR, "%s%s\n", err, strerror(errno));
+	} else {
+		syslog(LOG_ERR, "%s\n", err);
+	}
+}
+int socket_create() {
+	int ret, s;
+	struct sockaddr_in aesd_server;
+	socklen_t aesd_server_len;
+	memset(&aesd_server, 0, sizeof(struct sockaddr_in));
+	s = socket(PF_INET, SOCK_STREAM, 0);
+		if (s < 0) {
+			log_err("socket PF_INET", s);
+			return -1;
+		}
+
+	aesd_server.sin_port = htons(9000);
+	aesd_server.sin_family = PF_INET;
+	aesd_server_len = sizeof(struct sockaddr_in);
+
+	ret = bind(s, (struct sockaddr *)&aesd_server, aesd_server_len);
+		if (ret < 0) {
+			log_err("bind PF_INET", ret);
+			return -1;
+		}
+
+	ret = listen(s, 5);
+		if (ret < 0) {
+			log_err("listen", ret);
+			return -1;
+		}
+	return s;
+}
+ssize_t file_size(int fd) {
+	int ret;
+	struct stat st;
+	ret = fstat(fd, &st);
+		if (ret < 0) {
+			log_err("fstat", ret);
+			return ret;
+		}
+	return st.st_size;
+}
+void write_file(int aesd_client) {
+	int ret, file;
+	ssize_t n_wr, n_rd, offset, file_sz;
+	char buf[256], *fil_buf;
+	memset(buf, 0, sizeof(buf));
+	file = open(aesdlog, O_CREAT | O_RDWR | O_APPEND, 0600);
+		if (file < 0) {
+			log_err("open", -1);
+		}
+	for (;;) { 
+		memset(buf, 0, sizeof(buf));
+		n_rd = recv(aesd_client, buf, sizeof(buf), 0);
+			if (n_rd < 0) {
+				switch(errno) {
+					case EINTR:
+						break;
+					default:
+						return;
+				}
+			}
+			if (!n_rd) break;
+		offset = 0;
+		for (int i = 0;i < n_rd;i++) {
+			if (buf[i] == '\n') {
+				n_wr = write(file, buf + offset, i - offset);
+					if (n_wr < 0) {
+						log_err("write", n_wr);
+						return;
+					}
+				offset = i;
+			}
+			if (buf[i] == '\x00') {
+				n_wr = write(file, buf + offset, i - offset);
+					if (n_wr < 0) {
+						log_err("write", n_wr);
+						return;
+					}
+				goto finish;
+			}
+		}
+	}
+finish:
+	ret = lseek(file, 0, SEEK_SET);	
+		if (ret < 0) {
+			log_err("lseek SEEK_SET", ret);
+			return;
+		}
+	file_sz = file_size(file);
+		if (file_sz < 0) {
+			return;
+		}
+	fil_buf = malloc(file_sz);
+		if (!fil_buf) {
+			log_err("malloc fil_buf", -1);
+		}
+	n_rd = read(file, fil_buf, file_sz);
+		if (n_rd < 0) {
+			log_err("read file", n_rd);
+		}
+		if (n_rd != file_sz) {
+			log_err("read file size", n_rd);
+		}
+	n_wr = send(aesd_client, fil_buf, file_sz, 0);
+		if (n_wr < 0) {
+			log_err("send sock", n_wr);
+		}
+	free(fil_buf);
+	fil_buf = NULL;
+	close(aesd_client);
+	close(file);
+}
+
+
+void listen_connections(int aesd_sock) {
+	int ret, fd;
+	char *ip;
+	struct sockaddr_in aesd_client;
+	socklen_t aesd_client_len;
+		while (!caught_sigint || !caught_sigterm) {
+			ip = malloc(16);
+				if (!ip) {
+					log_err("malloc ip, exiting", -1);
+					exit(1);
+				}
+			memset(&aesd_client, 0, sizeof(struct sockaddr_in));
+			fd = accept(aesd_sock, (const struct sockaddr *)&aesd_client, &aesd_client_len);
+				if (fd < 0) {
+					log_err("accept", fd);
+				}
+			if (!(inet_ntop(PF_INET, &aesd_client.sin_addr.s_addr, ip, 16))) {
+				log_err("inet_ntop", -1);
+			} else {
+				syslog(LOG_USER, "%s%s", "Accepted connection from ", ip);	
+			}
+			write_file(fd);
+			syslog(LOG_USER, "%s%s", "Closed connection from ", ip);
+			free(ip);
+			ip = NULL;
+			
+		}
+	close(aesd_sock);
+	syslog(LOG_USER, "%s", "Caught signal, exiting");
+	exit(1);
+	
+}
+
+void handle_sig(int signal) {
+	int errno_saved = errno;
+	if (signal == SIGINT) caught_sigint = true;
+	if (signal == SIGTERM) caught_sigterm = true;
+	errno = errno_saved;
+
+}
+
+int main() {
+	int aesd_sock, ret;
+	struct sigaction sigact;
+	memset(&sigact, 0, sizeof(struct sigaction));
+	sigact.sa_restorer = handle_sig;
+	ret = sigaction(SIGTERM, (const struct sigaction *)&sigact, NULL);
+		if (ret < 0) {
+			log_err("sigaction SIGTERM", ret);
+		}
+	ret = sigaction(SIGINT, (const struct sigaction *)&sigact, NULL);
+		if (ret < 0) {
+			log_err("sigaction SIGINT", ret);
+		}
+	aesd_sock = socket_create();
+		if (aesd_sock < 0) {
+			syslog(LOG_ERR, "%s\n", "socket setup");
+			exit(1);
+		}
+	
+
+}
