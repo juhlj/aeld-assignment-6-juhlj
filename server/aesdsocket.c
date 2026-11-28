@@ -187,7 +187,7 @@ void listen_connections(int aesd_sock) {
 	char *ip;
 	struct sockaddr_in aesd_client;
 	socklen_t aesd_client_len = 0;
-		while (!caught_sigint || !caught_sigterm) {
+		while (!caught_sigint && !caught_sigterm) {
 			ip = malloc(16);
 				if (!ip) {
 					log_err("malloc ip, exiting", -1);
@@ -219,7 +219,7 @@ void listen_connections(int aesd_sock) {
 	close(aesd_sock);
 	syslog(LOG_INFO, "%s", "Caught signal, exiting");
 	remove(aesdlog);
-	exit(1);
+	exit(0);
 out_err:
 	free(ip);
 	ip = NULL;
