@@ -1,5 +1,5 @@
 CC = gcc
-CFLAGS = -Iinclude -lpthread -Wall
+CFLAGS = -Iinclude -lpthread -Wall --no-warnings
 SRC = $(wildcard *.c)
 
 OBJECTS=$(wildcard *.o)
