@@ -89,25 +89,20 @@ int write_file(int aesd_client) {
 			}
 			if (!n_rd) break;
 		offset = 0;
-		for (int i = 0;i < n_rd;i++) {
-			if (buf[i] == '\n') {
-				n_wr = write(file, buf + offset, (i + 1) - offset);
-					if (n_wr < 0) {
-						log_err("write", n_wr);
-						goto err_fil;
-					}
-				offset = i + 1;
-				goto finish;
-			}
-			if (buf[i] == '\x00') {
-				n_wr = write(file, buf + offset, i - offset);
-					if (n_wr < 0) {
-						log_err("write", n_wr);
-						goto err_fil;
-					}
-				goto finish;
-			}
+		if (memchr(buf, 0x00, n_rd) || memchr(buf, 0x0a, n_rd)) {
+			n_wr = write(file, buf, n_rd);
+				if (n_wr < 0) {
+					log_err("write", n_wr);
+					goto err_fil;
+				}
+			goto finish;	
 		}
+		n_wr = write(file, buf + offset, n_rd);
+			if (n_wr < 0) {
+				log_err("write", n_wr);
+				goto err_fil;
+			}
+		
 	}
 finish:
 	ret = lseek(file, 0, SEEK_SET);	
