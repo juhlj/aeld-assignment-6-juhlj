@@ -176,7 +176,7 @@ void handle_sig(int signal) {
 
 }
 
-int main() {
+int main(char *argv[], int argc) {
 	int aesd_sock, ret;
 	struct sigaction sigact;
 	memset(&sigact, 0, sizeof(struct sigaction));
@@ -194,6 +194,12 @@ int main() {
 			syslog(LOG_ERR, "%s\n", "socket setup");
 			exit(1);
 		}
-	listen_connections(aesd_sock);
+	if (strcmp(argv[1], "-d") == 0) {
+		if (!fork()) {
+			listen_connections(aesd_sock);
+		}
 
+	} else {
+		listen_connections(aesd_sock);
+	}
 }
