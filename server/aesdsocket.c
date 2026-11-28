@@ -13,13 +13,16 @@
 #include <errno.h>
 #include <sys/stat.h>
 #include <arpa/inet.h>
+#include <libgen.h>
+#include <dirent.h>
 #define aesdlog "/tmp/aesd/aesdsocketdata"
+
 
 bool caught_sigint = false;
 bool caught_sigterm = false;
 void log_err(char *err, int ret) {
 	if (ret < 0) {
-		syslog(LOG_ERR, "%s%s\n", err, strerror(errno));
+		syslog(LOG_ERR, "%s %s\n", err, strerror(errno));
 	} else {
 		syslog(LOG_ERR, "%s\n", err);
 	}
@@ -62,7 +65,7 @@ ssize_t file_size(int fd) {
 		}
 	return st.st_size;
 }
-void write_file(int aesd_client) {
+int write_file(int aesd_client) {
 	int ret, file;
 	ssize_t n_wr, n_rd, offset, file_sz;
 	char buf[256], *fil_buf;
@@ -70,6 +73,7 @@ void write_file(int aesd_client) {
 	file = open(aesdlog, O_CREAT | O_RDWR | O_APPEND, 0600);
 		if (file < 0) {
 			log_err("open", -1);
+			goto err_fil;
 		}
 	for (;;) { 
 		memset(buf, 0, sizeof(buf));
@@ -77,27 +81,29 @@ void write_file(int aesd_client) {
 			if (n_rd < 0) {
 				switch(errno) {
 					case EINTR:
-						break;
+						goto finish;
 					default:
-						return;
+						log_err("recv aesd_client", n_rd);
+						goto out; //Could be socket error, not our fault
 				}
 			}
 			if (!n_rd) break;
 		offset = 0;
 		for (int i = 0;i < n_rd;i++) {
 			if (buf[i] == '\n') {
-				n_wr = write(file, buf + offset, i - offset);
+				n_wr = write(file, buf + offset, (i + 1) - offset);
 					if (n_wr < 0) {
 						log_err("write", n_wr);
-						return;
+						goto err_fil;
 					}
-				offset = i;
+				offset = i + 1;
+				goto finish;
 			}
 			if (buf[i] == '\x00') {
 				n_wr = write(file, buf + offset, i - offset);
 					if (n_wr < 0) {
 						log_err("write", n_wr);
-						return;
+						goto err_fil;
 					}
 				goto finish;
 			}
@@ -107,39 +113,85 @@ finish:
 	ret = lseek(file, 0, SEEK_SET);	
 		if (ret < 0) {
 			log_err("lseek SEEK_SET", ret);
-			return;
+			goto err_fil;
 		}
 	file_sz = file_size(file);
 		if (file_sz < 0) {
-			return;
+			goto err_fil;
 		}
+
 	fil_buf = malloc(file_sz);
 		if (!fil_buf) {
 			log_err("malloc fil_buf", -1);
+			goto err_malloc;
 		}
+
 	n_rd = read(file, fil_buf, file_sz);
 		if (n_rd < 0) {
 			log_err("read file", n_rd);
+			goto err_malloc;
 		}
 		if (n_rd != file_sz) {
 			log_err("read file size", n_rd);
+			goto err_malloc;
+
 		}
 	n_wr = send(aesd_client, fil_buf, file_sz, 0);
 		if (n_wr < 0) {
-			log_err("send sock", n_wr);
+			log_err("send sock", n_wr); //This is ok, socket might have disconnected
 		}
 	free(fil_buf);
 	fil_buf = NULL;
+out:
 	close(aesd_client);
 	close(file);
+	return 0;
+
+err_malloc:
+	free(fil_buf);
+	fil_buf = NULL;
+err_fil:
+	close(file);
+	close(aesd_client);
+	return -1;
 }
-
-
+int create_dir() {
+	DIR *dirp;
+	char dirbuf[strlen(aesdlog)];
+	if (!(strcpy(dirbuf, aesdlog))) {
+		log_err("strcpy", -1);
+		exit(1);
+	};
+	
+	char *dir = dirname(dirbuf); //prevent segfault because aesdlog is statically defined and dirname tries to append a 0 at the end, causing segfault
+		if (!dir) {
+			log_err("dirname fail", 1);
+			exit(1);
+		}
+	dirp = opendir(dir);
+	if (!dirp) {
+		switch(errno) {
+			case ENOENT:
+				if (mkdir(dir, 0777) < 0) {
+					if (errno == EEXIST) {
+						return 0;
+					}
+					exit(1);
+				} 
+				break;
+			default:
+				log_err("failed to opendir", -1);
+				exit(1);
+		}
+	}
+	closedir(dirp);
+	return 0;
+}
 void listen_connections(int aesd_sock) {
 	int ret, fd;
 	char *ip;
 	struct sockaddr_in aesd_client;
-	socklen_t aesd_client_len;
+	socklen_t aesd_client_len = 0;
 		while (!caught_sigint || !caught_sigterm) {
 			ip = malloc(16);
 				if (!ip) {
@@ -147,23 +199,37 @@ void listen_connections(int aesd_sock) {
 					exit(1);
 				}
 			memset(&aesd_client, 0, sizeof(struct sockaddr_in));
-			fd = accept(aesd_sock, (const struct sockaddr *)&aesd_client, &aesd_client_len);
+			fd = accept(aesd_sock, (struct sockaddr *)&aesd_client, &aesd_client_len);
 				if (fd < 0) {
+
 					log_err("accept", fd);
+					if (errno == EINTR) {
+						goto out_err; //No error but signal was caught
+					}
 				}
 			if (!(inet_ntop(PF_INET, &aesd_client.sin_addr.s_addr, ip, 16))) {
 				log_err("inet_ntop", -1);
 			} else {
-				syslog(LOG_USER, "%s%s", "Accepted connection from ", ip);	
+				syslog(LOG_INFO, "%s%s", "Accepted connection from ", ip);	
 			}
-			write_file(fd);
-			syslog(LOG_USER, "%s%s", "Closed connection from ", ip);
+			if (write_file(fd) < 0) {
+				goto out_err;			
+			};
+			syslog(LOG_INFO, "%s%s", "Closed connection from ", ip);
 			free(ip);
 			ip = NULL;
 			
 		}
+
 	close(aesd_sock);
-	syslog(LOG_USER, "%s", "Caught signal, exiting");
+	syslog(LOG_INFO, "%s", "Caught signal, exiting");
+	remove(aesdlog);
+	exit(1);
+out_err:
+	free(ip);
+	ip = NULL;
+	close(aesd_sock);
+	remove(aesdlog);
 	exit(1);
 	
 }
@@ -180,8 +246,13 @@ int main(int argc, char *argv[]) {
 	bool do_fork = false;
 	int aesd_sock, ret;
 	struct sigaction sigact;
+	if (create_dir() < 0) {
+		log_err("create_dir", -1);
+		exit(1);
+	}
+
 	memset(&sigact, 0, sizeof(struct sigaction));
-	sigact.sa_restorer = handle_sig;
+	sigact.sa_handler = handle_sig;
 	if (argc > 1) {
 		if (strcmp(argv[1], "-d") == 0) {
 			do_fork = true;
@@ -204,7 +275,6 @@ int main(int argc, char *argv[]) {
 		if (!fork()) {
 			listen_connections(aesd_sock);
 		}
-
 	} else {
 		listen_connections(aesd_sock);
 	}
