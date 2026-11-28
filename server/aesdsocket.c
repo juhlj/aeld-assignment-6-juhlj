@@ -194,6 +194,6 @@ int main() {
 			syslog(LOG_ERR, "%s\n", "socket setup");
 			exit(1);
 		}
-	
+	listen_connections(aesd_sock);
 
 }
