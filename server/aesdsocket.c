@@ -176,11 +176,17 @@ void handle_sig(int signal) {
 
 }
 
-int main(char *argv[], int argc) {
+int main(int argc, char *argv[]) {
+	bool do_fork = false;
 	int aesd_sock, ret;
 	struct sigaction sigact;
 	memset(&sigact, 0, sizeof(struct sigaction));
 	sigact.sa_restorer = handle_sig;
+	if (argc > 1) {
+		if (strcmp(argv[1], "-d") == 0) {
+			do_fork = true;
+		}
+	}
 	ret = sigaction(SIGTERM, (const struct sigaction *)&sigact, NULL);
 		if (ret < 0) {
 			log_err("sigaction SIGTERM", ret);
@@ -194,7 +200,7 @@ int main(char *argv[], int argc) {
 			syslog(LOG_ERR, "%s\n", "socket setup");
 			exit(1);
 		}
-	if (strcmp(argv[1], "-d") == 0) {
+	if (do_fork) {
 		if (!fork()) {
 			listen_connections(aesd_sock);
 		}
