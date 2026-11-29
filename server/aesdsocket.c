@@ -264,7 +264,7 @@ int main(int argc, char *argv[]) {
 		}
 	aesd_sock = socket_create();
 		if (aesd_sock < 0) {
-			logerr("socket create", aesd_sock);
+			log_err("socket create", aesd_sock);
 			exit(1);
 		}
 	if (do_fork) {
