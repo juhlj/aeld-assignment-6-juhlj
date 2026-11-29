@@ -199,7 +199,7 @@ void listen_connections(int aesd_sock) {
 
 					log_err("accept", fd);
 					if (errno == EINTR) {
-						goto out_err; //No error but signal was caught
+						break; //No error but signal was caught
 					}
 				}
 			if (!(inet_ntop(PF_INET, &aesd_client.sin_addr.s_addr, ip, 16))) {
@@ -215,7 +215,7 @@ void listen_connections(int aesd_sock) {
 			ip = NULL;
 			
 		}
-
+	if (ip) free(ip);
 	close(aesd_sock);
 	syslog(LOG_INFO, "%s", "Caught signal, exiting");
 	remove(aesdlog);
