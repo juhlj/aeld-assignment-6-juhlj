@@ -15,7 +15,7 @@
 #include <arpa/inet.h>
 #include <libgen.h>
 #include <dirent.h>
-#define aesdlog "/tmp/aesd/aesdsocketdata"
+#define aesdlog "/var/tmp/aesdsocketdata"
 
 
 bool caught_sigint = false;
