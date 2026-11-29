@@ -23,6 +23,7 @@ bool caught_sigterm = false;
 void log_err(char *err, int ret) {
 	if (ret < 0) {
 		syslog(LOG_ERR, "%s %s\n", err, strerror(errno));
+		perror(err);
 	} else {
 		syslog(LOG_ERR, "%s\n", err);
 	}
@@ -263,7 +264,7 @@ int main(int argc, char *argv[]) {
 		}
 	aesd_sock = socket_create();
 		if (aesd_sock < 0) {
-			syslog(LOG_ERR, "%s\n", "socket setup");
+			logerr("socket create", aesd_sock);
 			exit(1);
 		}
 	if (do_fork) {
