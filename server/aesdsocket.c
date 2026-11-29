@@ -188,7 +188,7 @@ int create_dir() {
 	return 0;
 }
 void listen_connections(int aesd_sock) {
-	int ret, fd;
+	int fd;
 	char *ip;
 	struct sockaddr_in aesd_client;
 	socklen_t aesd_client_len = 0;

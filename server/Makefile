@@ -1,7 +1,6 @@
 CC = gcc
-CFLAGS = -Iinclude -lpthread -Wall --no-warnings
-SRC = $(wildcard *.c)
-
+CFLAGS = -Iinclude -lpthread
+SRC = aesdsocket.c
 OBJECTS=$(wildcard *.o)
 TARGET = aesdsocket
 CROSS_COMPILE: $(SRC)
