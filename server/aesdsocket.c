@@ -22,14 +22,13 @@ bool caught_sigint = false;
 bool caught_sigterm = false;
 void log_err(char *err, int ret) {
 	if (ret < 0) {
-		syslog(LOG_ERR, "%s %s\n", err, strerror(errno));
-		perror(err);
+		syslog(LOG_ERR | LOG_USER, "%s %s\n", err, strerror(errno));
 	} else {
 		syslog(LOG_ERR, "%s\n", err);
 	}
 }
 int socket_create() {
-	int ret, s;
+	int ret, s, opt;
 	struct sockaddr_in aesd_server;
 	socklen_t aesd_server_len;
 	memset(&aesd_server, 0, sizeof(struct sockaddr_in));
@@ -38,7 +37,12 @@ int socket_create() {
 			log_err("socket PF_INET", s);
 			return -1;
 		}
-
+	opt = 1;
+	ret = setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+		if (ret < 0) {
+			log_err("socket setsockopt", ret);
+			return -1;
+		}
 	aesd_server.sin_port = htons(9000);
 	aesd_server.sin_family = PF_INET;
 	aesd_server_len = sizeof(struct sockaddr_in);
