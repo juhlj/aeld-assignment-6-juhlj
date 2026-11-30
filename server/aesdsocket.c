@@ -157,7 +157,7 @@ err_fil:
 }
 int create_dir() {
 	DIR *dirp;
-	char dirbuf[strlen(aesdlog)];
+	char dirbuf[strlen(aesdlog) + 1];
 	if (!(strcpy(dirbuf, aesdlog))) {
 		log_err("strcpy", -1);
 		exit(1);
