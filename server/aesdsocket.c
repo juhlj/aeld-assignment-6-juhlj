@@ -314,7 +314,11 @@ int main(int argc, char *argv[]) {
 			exit(1);
 		}
 		if (!pid) {
-		       	
+			ret = make_daemon();
+				if (ret < 0) {
+					log_err("make_daemon", ret);
+					exit(1);
+				}
 			listen_connections(aesd_sock);
 		}
 	} else {
