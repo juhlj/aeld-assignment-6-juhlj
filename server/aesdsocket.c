@@ -241,9 +241,45 @@ void handle_sig(int signal) {
 	errno = errno_saved;
 
 }
+int make_daemon() {
+	int fd, ret;
+	ret = setsid();
+		if (ret < 0) {
+			log_err("setsid", ret);
+			return -1;
+		}
+	fd = open("/dev/null", O_RDWR);
+		if (fd < 0) {
+			log_err("open /dev/null", fd);
+			return -1;
+		}
+	ret = dup2(fd, 0);
+		if (fd < 0) {
+			log_err("dup2", ret);
+			return -1;
+		}
+	ret = dup2(fd, 1);
+		if (fd < 0) {
+			log_err("dup2", ret);
+			return -1;
+		}
+	ret = dup2(fd, 2);
+		if (fd < 0) {
+			log_err("dup2", ret);
+			return -1;
+		}
+	ret = chdir("/");
+		if (ret < 0) {
+			log_err("chdir", ret);
+			return -1;
+		}	
+	close(fd);
+	return 0;
 
+}
 int main(int argc, char *argv[]) {
 	bool do_fork = false;
+	pid_t pid;
 	int aesd_sock, ret;
 	struct sigaction sigact;
 	if (create_dir() < 0) {
@@ -272,7 +308,13 @@ int main(int argc, char *argv[]) {
 			exit(1);
 		}
 	if (do_fork) {
-		if (!fork()) {
+		pid = fork();
+		if (pid < 0) {
+			log_err("fork", pid);
+			exit(1);
+		}
+		if (!pid) {
+		       	
 			listen_connections(aesd_sock);
 		}
 	} else {
