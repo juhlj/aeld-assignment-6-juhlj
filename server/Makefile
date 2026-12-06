@@ -1,5 +1,5 @@
 CC = gcc
-CFLAGS = -Iinclude -lpthread
+CFLAGS = -Iinclude -lpthread -Wall -Werror
 SRC = aesdsocket.c
 OBJECTS=$(wildcard *.o)
 TARGET = aesdsocket
