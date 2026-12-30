@@ -22,8 +22,15 @@
 #include <dirent.h>
 #include <pthread.h>
 #include "include/threaddef.h"
-#define aesdlog "/var/tmp/aesdsocketdata"
+#ifdef USE_AESD_CHAR_DEVICE
+#define USE_AESD_CHAR_DEVICE 1
+#endif
 
+#if USE_AESD_CHAR_DEVICE
+#define aesdlog "/dev/aesdchar"
+#else
+#define aesdlog "/var/tmp/aesdsocketdata"
+#endif
 pthread_mutex_t lock;
 bool log_alarm = false;
 
@@ -223,7 +230,7 @@ int create_dir() {
 		exit(1);
 	};
 	
-	char *dir = dirname(dirbuf); //prevent segfault because aesdlog is statically defined and dirname tries to append a 0 at the end, causing segfault
+	char *dir = dirname(dirbuf); 
 		if (!dir) {
 			log_err("dirname fail", 1);
 			exit(1);
@@ -260,14 +267,17 @@ void listen_connections(int aesd_sock) {
 	struct node *entry, *tmp;
 	struct slisthead head;
 
-
-	install_timer();
+	if (!USE_AESD_CHAR_DEVICE) {
+		install_timer();
+	}
 	SLIST_INIT(&head);
-	log_fd = open(aesdlog, O_CREAT | O_RDWR, 0600);
-		if (log_fd < 0) {
-			log_err("open log_fd", log_fd);
-			exit(1);
-		}
+	if (!USE_AESD_CHAR_DEVICE) {
+		log_fd = open(aesdlog, O_CREAT | O_RDWR, 0600);
+			if (log_fd < 0) {
+				log_err("open log_fd", log_fd);
+				exit(1);
+			}
+	}
 		while (!caught_sigint && !caught_sigterm) {
 			entry = calloc(1, sizeof(struct node));
 				if (!entry) {
@@ -282,7 +292,7 @@ void listen_connections(int aesd_sock) {
 
 					if (caught_sigint || caught_sigterm) { 
 						break;
-					} else if (log_alarm) { 
+					} else if (log_alarm && !USE_AESD_CHAR_DEVICE) { 
 						log_time(log_fd); 
 					}
 				}		
@@ -324,7 +334,9 @@ void listen_connections(int aesd_sock) {
 	close(aesd_sock);
 	close(log_fd);
 	syslog(LOG_INFO, "%s", "Caught signal, exiting");
-	remove(aesdlog);
+	if (!USE_AESD_CHAR_DEVICE) {
+		remove(aesdlog);
+	}
 	pthread_mutex_destroy(&lock);
 	exit(0);
 out_err:
@@ -338,7 +350,9 @@ out_err:
 
 	close(aesd_sock);
 	close(log_fd);
-	remove(aesdlog);
+	if (!USE_AESD_CHAR_DEVICE) {
+		remove(aesdlog);
+	}
 	pthread_mutex_destroy(&lock);
 	exit(1);
 	
@@ -417,7 +431,7 @@ int main(int argc, char *argv[]) {
 	pid_t pid;
 	int aesd_sock, ret;
 	struct sigaction sigact;
-	if (create_dir() < 0) {
+	if (create_dir() < 0 && !USE_AESD_CHAR_DEVICE) {
 		log_err("create_dir", -1);
 		exit(1);
 	}
